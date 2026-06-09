@@ -179,6 +179,22 @@
     .ref p strong { font-family: var(--display); }
     .note-warn { color: #ffd38a; font-size: .85rem; background: rgba(245,197,66,.08); border: 1px solid rgba(245,197,66,.2); border-radius: 11px; padding: 10px 12px; }
 
+    /* Reward reference matrix + jar goals */
+    .matrix { width: 100%; border-collapse: collapse; font-size: .82rem; }
+    .matrix th, .matrix td { padding: 7px 6px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+    .matrix th { color: var(--faint); font-weight: 600; font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; }
+    .matrix tr:last-child td { border-bottom: none; }
+    .matrix td:first-child { font-weight: 600; white-space: nowrap; }
+    .matrix .none { color: var(--faint); }
+    .pill-list { display: flex; flex-wrap: wrap; gap: 7px; }
+    .pill-list span { background: var(--surface2); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: .82rem; }
+    .goal-block { margin-bottom: 14px; }
+    .goal-block:last-child { margin-bottom: 0; }
+    .goal-head { font-family: var(--display); font-weight: 700; font-size: .95rem; margin-bottom: 4px; }
+    .goal-row { display: flex; align-items: baseline; gap: 10px; font-size: .88rem; padding: 5px 0; border-bottom: 1px solid var(--line); }
+    .goal-block .goal-row:last-child { border-bottom: none; }
+    .goal-row .tag { flex-shrink: 0; color: var(--gold); font-size: .74rem; font-variant-numeric: tabular-nums; min-width: 48px; }
+
     textarea { width: 100%; min-height: 110px; resize: vertical; font: inherit; color: var(--text); background: var(--surface2); border: 1px solid var(--line2); border-radius: 13px; padding: 13px; }
     select { width: 100%; font: inherit; color: var(--text); background: var(--surface2); border: 1px solid var(--line2); border-radius: 12px; padding: 12px 13px; appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='%239aa2bd'%3E%3Cpath d='M7 10L2 4h10z'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; }
 
@@ -297,11 +313,21 @@
       </div>
       <div class="card ref">
         <h2>Reward Tiers</h2>
-        <p><strong>Tier 1</strong> — 15 min Vampire Survivors, or 1 anime episode.</p>
-        <p><strong>Tier 2</strong> — 30 min Vampire Survivors, or 2 anime episodes.</p>
-        <p><strong>Tier 3 / Gold</strong> — 60 min Vampire Survivors, anime movie, or a 90-min weekend block.</p>
-        <p><strong>Jackpot</strong> — Sleep Token, half-day weekend reward, a $50 purchase, or a major treat.</p>
-        <div class="note-warn">Sleep Token rule: Saturday or Sunday only, max wake time 8 AM.</div>
+        <p class="sub">Pick a vice on the Spin tab — the tier you stake decides the size of the reward.</p>
+        <table class="matrix">
+          <thead><tr><th>Vice</th><th>Tier 1</th><th>Tier 2</th><th>Tier 3 / Gold</th></tr></thead>
+          <tbody id="rewardMatrix"></tbody>
+        </table>
+      </div>
+      <div class="card ref">
+        <h2>Jackpot</h2>
+        <p class="sub">Land the gold slice, then pick one big-ticket reward.</p>
+        <div class="pill-list" id="jackpotList"></div>
+      </div>
+      <div class="card ref">
+        <h2>Jar Goals</h2>
+        <p class="sub">Every marble you earn banks +1 toward these lifetime rewards.</p>
+        <div id="jarGoals"></div>
       </div>
       <div class="card">
         <h2>Data &amp; Backup</h2>
@@ -358,15 +384,35 @@
     { group:"Business", title:"Business — 60 min or shipped output", desc:"Earn 2 random marbles", source:"business", count:2, label:"60 min business / output" },
   ];
 
-  const rewardOptions = ["Vampire Survivors", "Anime with dinner", "Sleep Token", "Fun purchase fund", "Other reward"];
-  const jackpotReward = "Sleep Token, half-day weekend, a $50 purchase, or a major treat";
+  // ---- Vices you can play for, and what each tier wins for that vice. null = not offered at that tier. ----
+  const vices = ["Anime", "Video games", "🌽", "Drinking", "Snoozing"];
+  const viceRewards = {
+    "Anime":       { "1":"1 ep",   "2":"2 ep",                "3":"Binge day" },
+    "Video games": { "1":"30 min", "2":"1 hr",                "3":"Long sesh" },
+    "🌽":          { "1":null,     "2":null,                  "3":"1 sesh" },
+    "Drinking":    { "1":null,     "2":"1 beer with friends", "3":"Drink within limits" },
+    "Snoozing":    { "1":null,     "2":null,                  "3":"Sleep in" },
+  };
+  const viceTierKey = t => (t === "gold" ? "3" : t);   // Gold pays out at Tier 3 level
+
+  const jackpotRewards = [
+    "New game", "Jonah Kagen record", "Cleaning maid", "New tent",
+    "New camping supplies", "Drawing lessons or art class", "AI / tech convention",
+  ];
+
+  // ---- Jar goals: one reward per milestone, aligned index-for-index with `milestones`. ----
+  const jarRewards = {
+    wake:     ["Audible", "YouTube Premium", "Keurig machine"],
+    workout:  ["Bike shoes / clips", "Tri suit", "Tonal or equivalent"],
+    business: ["Weekend trip", "Cruise", "Japan"],
+  };
 
   // ---- Per-tier wheel config. Tweak nogo/jackpot freely (each row sums to 100). ----
   const tiers = {
-    "1":    { name:"Tier 1", short:"T1", stake:1, matching:false, color:"#3b82f6", nogo:33, jackpot:2, nogoSlivers:3, winChunks:4, reward:"15 min Vampire Survivors or 1 anime episode" },
-    "2":    { name:"Tier 2", short:"T2", stake:2, matching:true,  color:"#22c55e", nogo:25, jackpot:3, nogoSlivers:3, winChunks:4, reward:"30 min Vampire Survivors or 2 anime episodes" },
-    "3":    { name:"Tier 3", short:"T3", stake:3, matching:true,  color:"#a855f7", nogo:10, jackpot:5, nogoSlivers:2, winChunks:3, reward:"60 min, anime movie, or a 90-min block" },
-    "gold": { name:"Gold",   short:"G",  stake:1, matching:false, forceColor:"gold", color:"#f5c542", nogo:0, jackpot:8, nogoSlivers:0, winChunks:3, reward:"60 min (Tier 3 reward), guaranteed" },
+    "1":    { name:"Tier 1", short:"T1", stake:1, matching:false, color:"#3b82f6", nogo:33, jackpot:2, nogoSlivers:3, winChunks:4 },
+    "2":    { name:"Tier 2", short:"T2", stake:2, matching:true,  color:"#22c55e", nogo:25, jackpot:3, nogoSlivers:3, winChunks:4 },
+    "3":    { name:"Tier 3", short:"T3", stake:3, matching:true,  color:"#a855f7", nogo:10, jackpot:5, nogoSlivers:2, winChunks:3 },
+    "gold": { name:"Gold",   short:"G",  stake:1, matching:false, forceColor:"gold", color:"#f5c542", nogo:0, jackpot:8, nogoSlivers:0, winChunks:3 },
   };
 
   /* ====================== STATE ====================== */
@@ -611,7 +657,9 @@
     spinning = false;
     const seg = currentSegments[idx];
     const tierName = tiers[selectedTier].name;
-    const reward = document.getElementById("rewardType").value;
+    const vice = document.getElementById("rewardType").value;
+    const viceReward = (viceRewards[vice] || {})[viceTierKey(selectedTier)];
+    const rewardTxt = viceReward ? `${vice} — ${viceReward}` : vice;
     const btn = document.getElementById("spinButton");
     const stakeTxt = `${count} ${color}`;
 
@@ -619,15 +667,15 @@
       btn.classList.add("win"); winSound(); confetti(80);
       document.getElementById("result").innerHTML =
         `<div class="rt" style="color:var(--gold)">🎉 JACKPOT!</div>
-         <div class="ra">${jackpotReward}.<br>Spent ${stakeTxt}.</div>`;
+         <div class="ra">Pick one: ${jackpotRewards.join(", ")}.<br>Spent ${stakeTxt}.</div>`;
       addLog(`JACKPOT on ${tierName}! Spent ${stakeTxt}.`);
       toast("JACKPOT! 🎉", "", "win");
     } else if (seg.type === "win") {
       btn.classList.add("win"); winSound(); confetti(36);
       document.getElementById("result").innerHTML =
         `<div class="rt" style="color:${tiers[selectedTier].color}">WIN — ${tierName}</div>
-         <div class="ra">Enjoy: ${reward}.<br>Spent ${stakeTxt}.</div>`;
-      addLog(`Won ${tierName} (${reward}). Spent ${stakeTxt}.`);
+         <div class="ra">Enjoy: ${rewardTxt}.<br>Spent ${stakeTxt}.</div>`;
+      addLog(`Won ${tierName} — ${rewardTxt}. Spent ${stakeTxt}.`);
       toast(`Win — ${tierName}!`, "", "win");
     } else {
       missSound();
@@ -661,6 +709,7 @@
     selectedTier = t;
     selectedColor = (t === "gold") ? "gold" : null;
     currentSegments = buildSegments(t);
+    populateSelects();
     drawWheel(); renderStake(); renderChips(); updateArm();
   }
   function pickColor(c) {
@@ -790,11 +839,30 @@
     }).join("");
   }
   function renderJars() {
+    const top = milestones[milestones.length-1];
     document.getElementById("jars").innerHTML = Object.entries(jarLabels).map(([k,label]) => {
       const v=state.jars[k]||0, next=nextMilestone(v), pct=Math.min(100, Math.round((v/next)*100));
+      const goal = (jarRewards[k]||[])[milestones.indexOf(next)];
+      const goalTxt = v >= top ? "All goals unlocked 🎉" : `Next: ${goal} at ${next}`;
       return `<div class="jar"><div class="jar-top"><strong>${label}</strong><span class="cnt">${v} / ${next}</span></div>
         <div class="bar"><i style="width:${pct}%"></i></div>
-        <div class="ms">Milestones: ${milestones.join(", ")} banked marbles</div></div>`;
+        <div class="ms">${goalTxt}</div></div>`;
+    }).join("");
+  }
+  function renderRewardMatrix() {
+    const cell = r => r ? r : `<span class="none">—</span>`;
+    document.getElementById("rewardMatrix").innerHTML = vices.map(v => {
+      const r = viceRewards[v];
+      return `<tr><td>${v}</td><td>${cell(r["1"])}</td><td>${cell(r["2"])}</td><td>${cell(r["3"])}</td></tr>`;
+    }).join("");
+    document.getElementById("jackpotList").innerHTML = jackpotRewards.map(j => `<span>${j}</span>`).join("");
+  }
+  function renderJarGoals() {
+    document.getElementById("jarGoals").innerHTML = Object.entries(jarLabels).map(([k,label]) => {
+      const rows = (jarRewards[k]||[]).map((r,i) =>
+        `<div class="goal-row"><span class="tag">${milestones[i]} ★</span><span>${r}</span></div>`
+      ).join("");
+      return `<div class="goal-block"><div class="goal-head">${label}</div>${rows}</div>`;
     }).join("");
   }
   function renderLog() {
@@ -860,12 +928,22 @@
 
   /* ====================== INIT ====================== */
   function populateSelects() {
-    document.getElementById("rewardType").innerHTML = rewardOptions.map(r=>`<option value="${r}">${r}</option>`).join("");
+    const sel = document.getElementById("rewardType");
+    const prev = sel.value;
+    const tk = selectedTier ? viceTierKey(selectedTier) : null;
+    const avail = vices.filter(v => !tk || viceRewards[v][tk]);
+    sel.innerHTML = avail.map(v => {
+      const r = tk ? viceRewards[v][tk] : null;
+      return `<option value="${v}">${r ? `${v} — ${r}` : v}</option>`;
+    }).join("");
+    if (avail.includes(prev)) sel.value = prev;
   }
   window.addEventListener("resize", () => { dpr=Math.max(1,window.devicePixelRatio||1); sizeCanvas(); });
   window.addEventListener("orientationchange", () => setTimeout(sizeCanvas, 300));
 
   populateSelects();
+  renderRewardMatrix();
+  renderJarGoals();
   currentSegments = buildSegments("1");   // preview odds before any pick
   renderEarn();
   render();
